@@ -1,20 +1,18 @@
 
 from langchain_openai import ChatOpenAI
 import os
+import json
 
 # Retrieve the top-k relevant chunks from the vector store
-def retrieve(query: str, k: int = 2,vectorstore=None) -> list[str]:
+def retrieve(query: str, k: int = 2, vectorstore=None) -> list[str]:
     results = vectorstore.similarity_search(query, k=k)
-
-    # Return each chunk with its content and metadata
     return [
         f"Content:\n{r.page_content}\n\nMetadata:\n{r.metadata}"
         for r in results
     ]
 
 # Define the generation function that prompts the LLM with retrieved context
-def generate(query, retrieved_chunks,model) -> str:
-
+def generate(query, retrieved_chunks, model) -> str:
     prompt = f"""
     You are an AI assistant answering questions about medical insurance policies.
 
@@ -40,7 +38,6 @@ def generate(query, retrieved_chunks,model) -> str:
 
     Answer:
     """
-
     return model.invoke(prompt)
 
 # Define the full RAG pipeline combining retrieval and generation
@@ -53,18 +50,31 @@ def rag(
     max_tokens: int = 512,
     vectorstore=None
 ):
+    # Robust check: fall back to config.json if environment variables are not set
+    api_key = os.getenv('OPENAI_API_KEY')
+    api_base = os.getenv('OPENAI_API_BASE')
+
+    if not api_key or not api_base:
+        try:
+            with open("config.json", "r") as f:
+                config_data = json.load(f)
+                api_key = api_key or config_data.get("OPENAI_API_KEY")
+                api_base = api_base or config_data.get("OPENAI_API_BASE")
+        except Exception:
+            pass
+
     # Create the generator model
     model = ChatOpenAI(
         model=model_name,
         temperature=temperature,
         top_p=top_p,
         max_tokens=max_tokens,
-        openai_api_key=os.getenv('OPENAI_API_KEY'),
-        openai_api_base=os.getenv('OPENAI_API_BASE')
+        openai_api_key=api_key,
+        openai_api_base=api_base
     )
 
     # Retrieve relevant chunks
-    retrieved_chunks = retrieve(query=query, k=k,vectorstore=vectorstore)
+    retrieved_chunks = retrieve(query=query, k=k, vectorstore=vectorstore)
 
     # Generate answer using retrieved chunks
     answer = generate(
